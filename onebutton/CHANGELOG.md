@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.2
+
+- Stop setup advertising after pairing, on timeout, and between normal presses.
+- Start paired installations quietly; use Pair with app to reopen discovery.
+- Accept BlueZ's transmit-power writeback without starting an advertisement loop.
+- Include the installed add-on version in status and startup logs.
+
 ## 0.1.1
 
 - Match OB_7's post-provisioning nonce and independent initial press counter.

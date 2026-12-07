@@ -36,7 +36,8 @@ class Controller:
                 "busy": self.lock.locked(), "discovery": self.bluez.advertising,
                 "radio_api": "extended" if self.radio.extended else "legacy",
                 "last_press": self.last_press, "last_error": self.last_error,
-                "discovery_error": self.discovery_error, "radio_ready": self.radio_error is None}
+                "discovery_error": self.discovery_error, "radio_ready": self.radio_error is None,
+                "addon_version": "0.1.2"}
 
     def read(self, field):
         if field == "SERIAL":
@@ -65,9 +66,23 @@ class Controller:
                 raise PermissionError("Another phone is already pairing.")
             complete = self.store.write_pairing(value)
             self.pairing_peer = peer
+            if complete:
+                # Leave time for the final ATT reply before stopping setup advertising.
+                self.pairing_until = min(self.pairing_until, time.monotonic() + 2)
         else:
             raise PermissionError("Read-only characteristic.")
         self.emit("write", field=field, length=len(value), result="saved", pairing_complete=complete)
+
+    async def reconcile_discovery(self):
+        if self.lock.locked() or self.radio_error:
+            return
+        async with self.lock:
+            if self.pairing_open:
+                await self.bluez.start_discovery()
+            elif self.bluez.advertising:
+                await self.bluez.stop_discovery()
+                self.emit("pairing_advertising_stopped", paired=self.store.paired)
+            self.discovery_error = None
 
     async def command(self, name):
         if name == "status":
@@ -112,7 +127,7 @@ class Controller:
                     self.emit("radio_cleanup_failed", error=safe_error(exc))
                     self.radio_error = "Radio cleanup failed. Restart the add-on before pressing again."
                     self.last_error = error = self.radio_error
-                if self.radio_error is None:
+                if self.radio_error is None and self.pairing_open:
                     try:
                         await self.bluez.start_discovery()
                         self.discovery_error = None

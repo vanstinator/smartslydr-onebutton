@@ -34,7 +34,7 @@ function render(s) {
     : 'Choose Pair with app, then add this OneButton in LycheeThings.';
   const details = document.querySelector('#details'); details.replaceChildren();
   for (const [key, value] of [['Adapter', s.adapter], ['Name', s.name], ['Serial', s.serial],
-    ['Discovery', s.discovery ? 'Advertising' : 'Paused'], ['Pairing', s.pairing_incomplete ? 'Incomplete' : s.paired ? 'Saved' : 'Not paired']]) {
+    ['Discovery', s.discovery ? 'Pairing advertisement' : 'Idle'], ['Pairing', s.pairing_incomplete ? 'Incomplete' : s.paired ? 'Saved' : 'Not paired']]) {
     const dt = document.createElement('dt'), dd = document.createElement('dd');
     dt.textContent = key; dd.textContent = value; details.append(dt, dd);
   }

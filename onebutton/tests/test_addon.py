@@ -233,6 +233,12 @@ class LifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.bluez = SimpleNamespace(adapter="hci0", address="C1:23:45:67:89:AB", advertising=True,
                                      start_discovery=AsyncMock(), stop_discovery=AsyncMock(),
                                      require_idle_radio=AsyncMock())
+        async def start():
+            self.bluez.advertising = True
+        async def stop():
+            self.bluez.advertising = False
+        self.bluez.start_discovery.side_effect = start
+        self.bluez.stop_discovery.side_effect = stop
         self.radio = SimpleNamespace(extended=False, start=AsyncMock(), stop=AsyncMock())
         self.controller = Controller(self.bluez, self.store, self.radio, OPTIONS)
         self.controller.emit = Mock()
@@ -241,7 +247,7 @@ class LifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.store.close()
         self.directory.cleanup()
 
-    async def test_app_pairing_press_and_discovery_restoration(self):
+    async def test_app_pairing_press_then_quiet_idle(self):
         peer = {"device": SimpleNamespace(value="/org/bluez/hci0/dev_PHONE")}
         for value in (MODE, SECRET, SEED):
             self.controller.write("Temp", value, peer)
@@ -249,7 +255,8 @@ class LifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.radio.start.assert_awaited_once()
         self.assertEqual(len(self.radio.start.call_args.args[0]), 30)
         self.radio.stop.assert_awaited_once()
-        self.bluez.start_discovery.assert_awaited_once()
+        self.bluez.start_discovery.assert_not_awaited()
+        self.assertFalse(self.bluez.advertising)
         self.assertTrue(result["last_press"]["controller_accepted"])
         self.assertEqual(result["last_press"]["door_response"], "unknown")
         self.assertNotIn(SECRET.hex(), str(self.controller.emit.call_args_list))
@@ -263,14 +270,14 @@ class LifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.bluez.start_discovery.assert_awaited_once()
         self.assertEqual(self.store.get("active")["counter"], 1)
 
-    async def test_radio_failure_consumes_counter_and_restores_discovery(self):
+    async def test_radio_failure_consumes_counter_and_returns_to_quiet_idle(self):
         pair(self.store)
         self.radio.start.side_effect = RadioError("Rejected.")
         with self.assertRaisesRegex(RuntimeError, "Rejected"):
             await self.controller.command("press")
         self.assertIsNone(self.controller.last_press)
         self.assertEqual(self.store.get("active")["counter"], 2)
-        self.bluez.start_discovery.assert_awaited_once()
+        self.bluez.start_discovery.assert_not_awaited()
 
     async def test_disk_failure_prevents_radio_submission(self):
         pair(self.store)
@@ -296,7 +303,7 @@ class LifecycleTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaises(asyncio.CancelledError):
             await task
         self.radio.stop.assert_awaited_once()
-        self.bluez.start_discovery.assert_awaited_once()
+        self.bluez.start_discovery.assert_not_awaited()
 
     async def test_pairing_window_phone_ownership_and_secret_not_readable(self):
         a = {"device": SimpleNamespace(value="phone_a")}
@@ -322,6 +329,33 @@ class LifecycleTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(RuntimeError, "Restart"):
             await self.controller.command("press")
         self.radio.start.assert_awaited_once()
+
+    async def test_paired_restart_stays_quiet_until_pairing_explicitly_opened(self):
+        pair(self.store)
+        self.bluez.advertising = False
+        controller = Controller(self.bluez, self.store, self.radio, OPTIONS)
+        controller.emit = Mock()
+        await controller.reconcile_discovery()
+        self.bluez.start_discovery.assert_not_awaited()
+        await controller.command("pair")
+        self.bluez.start_discovery.assert_awaited_once()
+        self.assertTrue(controller.pairing_open)
+
+    async def test_pairing_timeout_stops_setup_advertisement_once(self):
+        self.controller.pairing_until = 0
+        await self.controller.reconcile_discovery()
+        self.assertFalse(self.bluez.advertising)
+        await self.controller.reconcile_discovery()
+        self.bluez.stop_discovery.assert_awaited_once()
+
+    async def test_final_pairing_write_schedules_setup_advertisement_to_stop(self):
+        peer = {"device": SimpleNamespace(value="phone")}
+        for value in (MODE, SECRET, SEED):
+            self.controller.write("Temp", value, peer)
+        self.assertLessEqual(self.controller.status()["pairing_seconds"], 2)
+        self.controller.pairing_until = 0
+        await self.controller.reconcile_discovery()
+        self.assertFalse(self.bluez.advertising)
 
 
 if __name__ == "__main__":

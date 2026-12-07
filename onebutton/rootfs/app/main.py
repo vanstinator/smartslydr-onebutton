@@ -69,6 +69,18 @@ async def stdin_commands(controller):
                 emit("command_failed", command=command, error=safe_error(exc))
 
 
+async def pairing_timer(controller):
+    while True:
+        await asyncio.sleep(0.5)
+        try:
+            await controller.reconcile_discovery()
+        except Exception as exc:
+            error = safe_error(exc)
+            if error != controller.discovery_error:
+                emit("discovery_update_failed", error=error)
+            controller.discovery_error = error
+
+
 def read_options(path):
     value = json.loads(Path(path).read_text())
     options = {"adapter": "hci0", "press_seconds": 1.5, "battery_percent": 100} | value
@@ -89,7 +101,8 @@ async def run():
     # Prevent two copies from racing controller commands or sharing a counter.
     process_lock = (directory / "process.lock").open("a")
     fcntl.flock(process_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    bluez, hci, store, runner, stdin_task = BlueZ(options["adapter"]), None, None, None, None
+    bluez, hci, store, runner = BlueZ(options["adapter"]), None, None, None
+    tasks = []
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
     for sig in (signal.SIGTERM, signal.SIGINT):
@@ -106,7 +119,8 @@ async def run():
         runner = web.AppRunner(web_app(controller), access_log=None, shutdown_timeout=8)
         await runner.setup()
         await web.TCPSite(runner, "0.0.0.0", 8789).start()
-        stdin_task = asyncio.create_task(stdin_commands(controller))
+        tasks = [asyncio.create_task(stdin_commands(controller)),
+                 asyncio.create_task(pairing_timer(controller))]
         emit("ready", **controller.status())
         disconnected = asyncio.create_task(bluez.bus.wait_for_disconnect())
         stopped = asyncio.create_task(stop.wait())
@@ -118,9 +132,9 @@ async def run():
         if disconnected.done() and not disconnected.cancelled():
             raise RuntimeError("The system D-Bus connection closed. Restart the add-on.")
     finally:
-        if stdin_task:
-            stdin_task.cancel()
-            await asyncio.gather(stdin_task, return_exceptions=True)
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
         try:
             if runner:
                 await runner.cleanup()

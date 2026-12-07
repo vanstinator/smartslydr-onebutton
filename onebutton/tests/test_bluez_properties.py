@@ -16,5 +16,7 @@ class AdvertisementTests(unittest.TestCase):
 
         advertisement = Advertisement(bytes.fromhex("c123456789ab"))
         self.assertEqual(advertisement.TxPower, 0)
+        advertisement.TxPower = -6
+        self.assertEqual(advertisement.TxPower, -6)
         properties = {p.name: p.signature for p in advertisement.introspect().properties}
         self.assertEqual(properties["TxPower"], "n")

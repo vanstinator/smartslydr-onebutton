@@ -134,6 +134,7 @@ class Advertisement(ServiceInterface):
     def __init__(self, serial):
         super().__init__("org.bluez.LEAdvertisement1")
         self.serial = serial
+        self._tx_power = 0
 
     @dbus_property(access=PropertyAccess.READ)
     def Type(self) -> 's':
@@ -147,10 +148,15 @@ class Advertisement(ServiceInterface):
     def LocalName(self) -> 's':
         return button_name(self.serial)
 
-    @dbus_property(access=PropertyAccess.READ)
+    @dbus_property(access=PropertyAccess.READWRITE)
     def TxPower(self) -> 'n':
-        # A real property avoids dbus-next's noisy error when BlueZ probes it.
-        return 0
+        return self._tx_power
+
+    @TxPower.setter
+    def TxPower(self, value: 'n'):
+        # BlueZ writes the controller-selected power back after registration.
+        # Do not emit a change signal: that would ask BlueZ to register it again.
+        self._tx_power = value
 
     @method()
     def Release(self):
@@ -204,7 +210,8 @@ class BlueZ:
             self.exported.append(path)
         await self.gatt.call_register_application(ROOT, {})
         self.registered = True
-        await self.start_discovery()
+        if controller.pairing_open:
+            await self.start_discovery()
 
     async def start_discovery(self):
         if not self.advertising:

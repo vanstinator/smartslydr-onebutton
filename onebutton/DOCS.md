@@ -89,10 +89,12 @@ using the provisioning value as that counter.
 
 ## Radio behavior and current limits
 
-BlueZ publishes the GATT pairing service and normal discovery advertisement.
-During a press, the add-on removes its discovery advertisement, checks for other
+BlueZ publishes the GATT pairing service. Setup discovery advertisements run only
+during the pairing window and stop shortly after pairing completes. A paired
+add-on starts quietly. Use **Pair with app** to reopen setup discovery.
+During a press, the add-on removes any setup advertisement, checks for other
 advertising instances/connections, sends the complete 30-byte legacy advertising
-data through Linux HCI commands, then restores discovery. It requests the
+data through Linux HCI commands, then returns to quiet idle. It requests the
 adapter's public or static identity address explicitly. Modern adapters use the
 extended HCI command API with legacy advertising PDUs; older adapters use legacy
 HCI commands. Each command must return controller success.
@@ -107,8 +109,8 @@ while another advertisement or connection is present.
 The first version does not emulate Nordic firmware updates. It advertises the
 release 7 name accepted by the inspected app. It does not confirm door position
 or receipt. A `button_press` event means controller acceptance, not that the door
-opened. Physical radio transmission, phone enrollment on Linux, and door
-acceptance still need testing on the actual Home Assistant box.
+opened. Phone enrollment has succeeded on Linux; physical radio transmission and
+door acceptance still need verification on the actual Home Assistant box.
 
 ## Verification
 
@@ -118,7 +120,9 @@ reservation, HCI response parsing, both radio command layouts, cleanup, and HTTP
 controls. GitHub Actions also checks actual dbus-next property declarations and
 builds the Docker image on Linux. Phone enrollment has succeeded on a Home
 Assistant Blue. Logs show controller acceptance for several presses, but the
-door did not move. The corrections in 0.1.1 still need an on-device test.
+door did not move, including after the 0.1.1 packet-state corrections. Version
+0.1.2 fixes BlueZ transmit-power writeback and stops continuous setup advertising.
+These behavior changes still need an on-device test.
 
 The firmware evidence for the 0.1.1 corrections is in OB_7: startup copies flash
 offset `0x7ff8` to RAM `0x200022e0`, initializing the press counter to 1. Command 1
@@ -134,5 +138,5 @@ python3 -m unittest discover -s tests -v
 
 If setup fails, the add-on's Log tab reports the adapter and controller command
 error without logging the pairing secret. `radio_cleanup_failed` requires an
-add-on restart before another press. Ordinary controller rejection restores
-discovery and preserves the next unused counter.
+add-on restart before another press. A failed press preserves the next unused
+counter. Setup discovery resumes only if an explicit pairing window remains open.
