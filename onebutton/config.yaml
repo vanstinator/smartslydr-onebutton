@@ -1,0 +1,28 @@
+name: SmartSlydr OneButton
+version: "0.1.0"
+slug: onebutton
+description: Pair a virtual OneButton and send local Bluetooth button presses
+url: https://github.com/vanstinator/smartslydr-onebutton
+arch:
+  - aarch64
+  - amd64
+startup: application
+boot: auto
+init: false
+host_dbus: true
+host_network: true
+privileged:
+  - NET_ADMIN
+  - NET_RAW
+ingress: true
+ingress_port: 8789
+panel_icon: mdi:gesture-tap-button
+stdin: true
+options:
+  adapter: hci0
+  press_seconds: 1.5
+  battery_percent: 100
+schema:
+  adapter: match(^hci[0-9]+$)
+  press_seconds: float(0.5,5)
+  battery_percent: int(0,100)

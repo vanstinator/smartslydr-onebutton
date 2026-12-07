@@ -1,0 +1,33 @@
+name: Check add-on
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install -r onebutton/requirements.txt
+      - run: python -m unittest discover -s onebutton/tests -v
+      - name: Check actual dbus-next service exports
+        working-directory: onebutton/rootfs/app
+        run: |
+          python - <<'PY'
+          from types import SimpleNamespace
+          from bluez import Application, Service, Characteristic, Description, Advertisement
+          from protocol import LED_UUID, SERVICE_UUID
+          objects = [Application(), Service(),
+                     Characteristic(LED_UUID, "LED", SimpleNamespace(), True),
+                     Description("/org/onebutton/service0/char0", "LED"),
+                     Advertisement(bytes.fromhex("c123456789ab"))]
+          for obj in objects:
+              interface = obj.introspect()
+              assert interface.name
+              print(interface.name)
+          PY
+      - run: docker build -t onebutton-test onebutton

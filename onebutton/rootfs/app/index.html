@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SmartSlydr OneButton</title>
+<style>
+  :root { color-scheme: light dark; font: 16px system-ui,sans-serif; }
+  body { max-width: 38rem; margin: 3rem auto; padding: 0 1.2rem; }
+  h1 { font-size: 1.7rem; } p { line-height: 1.5; }
+  button { font: inherit; padding: .9rem 1.2rem; margin: .3rem .5rem .3rem 0;
+    border: 0; border-radius: .6rem; cursor: pointer; background: #1683be; color: white; }
+  button:disabled { opacity: .45; cursor: default; }
+  dl { display: grid; grid-template-columns: 8rem 1fr; gap: .7rem; margin: 2rem 0; }
+  dd { margin: 0; overflow-wrap: anywhere; } #error { color: #d54c44; }
+  small { opacity: .75; } #pair { background: #526270; }
+</style>
+<h1>SmartSlydr OneButton</h1>
+<p id="setup">Connecting...</p>
+<button id="press" disabled>Press button</button>
+<button id="pair" disabled>Pair with app</button>
+<p id="result" role="status"></p><p id="error" role="alert"></p>
+<dl id="details"></dl>
+<small>A successful transmission means the radio accepted the packet. The door doesn't report its position here.</small>
+<script>
+const base = location.pathname.replace(/\/?$/, '/');
+const press = document.querySelector('#press'), pair = document.querySelector('#pair');
+let working = false;
+function render(s) {
+  press.disabled = working || s.busy || !s.paired || s.pairing_incomplete || !s.radio_ready;
+  pair.disabled = working || s.busy || !s.radio_ready;
+  document.querySelector('#setup').textContent = s.pairing_seconds > 0
+    ? `Pairing is open for ${s.pairing_seconds} seconds. In LycheeThings, add OneButton ${s.name}, choose its mode, and save.`
+    : s.paired ? "Paired. Close the phone's button setup, allow about 30 seconds for door synchronization, then press."
+    : 'Choose Pair with app, then add this OneButton in LycheeThings.';
+  const details = document.querySelector('#details'); details.replaceChildren();
+  for (const [key, value] of [['Adapter', s.adapter], ['Name', s.name], ['Serial', s.serial],
+    ['Discovery', s.discovery ? 'Advertising' : 'Paused'], ['Pairing', s.pairing_incomplete ? 'Incomplete' : s.paired ? 'Saved' : 'Not paired']]) {
+    const dt = document.createElement('dt'), dd = document.createElement('dd');
+    dt.textContent = key; dd.textContent = value; details.append(dt, dd);
+  }
+  document.querySelector('#error').textContent = s.last_error || s.discovery_error || '';
+}
+async function refresh() {
+  try {
+    const r = await fetch(base + 'api/status');
+    if (!r.ok) throw new Error('Unable to read add-on status.');
+    render(await r.json());
+  } catch (e) { document.querySelector('#error').textContent = e.message; }
+}
+async function send(command) {
+  working = true; press.disabled = pair.disabled = true;
+  document.querySelector('#result').textContent = command === 'press' ? 'Sending press...' : 'Opening pairing...';
+  try {
+    const r = await fetch(base + 'api/' + command, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'});
+    const result = await r.json();
+    if (!r.ok) throw new Error(result.error || 'Command failed.');
+    document.querySelector('#result').textContent = command === 'press' ? 'Press sent to Bluetooth radio.' : 'Pairing opened.';
+  } catch (e) {
+    document.querySelector('#result').textContent = '';
+    document.querySelector('#error').textContent = e.message;
+  } finally { working = false; await refresh(); }
+}
+press.onclick = () => send('press'); pair.onclick = () => send('pair');
+refresh(); setInterval(refresh, 2000);
+</script>
+</html>
