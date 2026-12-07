@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 import sqlite3
 
-from protocol import advertising_data, pairing_command, pairing_fingerprint
+from protocol import PACKET_VERSION, advertising_data, enrollment_nonce, pairing_command, pairing_fingerprint
 
 
 class StateError(RuntimeError):
@@ -76,7 +76,9 @@ class Store:
                 if active.get("fingerprint") != fingerprint:
                     self.put("active", {
                         "secret": secret.hex(), "seed": seed, "mode": mode,
-                        "counter": seed, "sequence": 0, "fingerprint": fingerprint,
+                        # OB_7 initializes the press counter separately from command 1.
+                        "counter": 1, "sequence": 0, "fingerprint": fingerprint,
+                        "nonce": enrollment_nonce(seed), "packet_version": PACKET_VERSION,
                     })
                 self.db.execute("DELETE FROM settings WHERE key='pending'")
             else:
@@ -96,7 +98,10 @@ class Store:
             counter, sequence = active["counter"], active["sequence"]
             if not 0 <= counter < 0xffffffff or not 0 <= sequence <= 255:
                 raise StateError("Counter exhausted or invalid. Pair again.")
-            salt = (active["seed"] >> 4) & 255 or 0xab
+            if active.get("packet_version") != PACKET_VERSION:
+                # Correct old pairing state without reusing a previously reserved counter.
+                active.update(nonce=enrollment_nonce(active["seed"]), packet_version=PACKET_VERSION)
+            salt = active["nonce"]
             data = advertising_data(bytes.fromhex(active["secret"]), counter,
                                     active["mode"], salt, sequence, battery)
             active.update(counter=counter + 1, sequence=(sequence + 1) & 255)

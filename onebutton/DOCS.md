@@ -82,6 +82,11 @@ After restoring an older backup, re-pair before pressing, because the saved
 counter may have moved backward. Changing USB adapters also requires a new
 identity; this version rejects silently reusing a different adapter's pairing.
 
+Version 0.1.1 upgrades saved credentials automatically. No re-pairing is needed.
+It corrects the post-pairing nonce while keeping the next unused counter. New
+pairings initialize the independent press counter to 1, as in OB_7, instead of
+using the provisioning value as that counter.
+
 ## Radio behavior and current limits
 
 BlueZ publishes the GATT pairing service and normal discovery advertisement.
@@ -107,12 +112,20 @@ acceptance still need testing on the actual Home Assistant box.
 
 ## Verification
 
-27 tests passed on macOS, including packet construction, independent OpenSSL
+The tests cover packet construction, independent OpenSSL
 authentication values, credential persistence, interrupted pairing, counter
 reservation, HCI response parsing, both radio command layouts, cleanup, and HTTP
-controls. The GATT implementation was checked against BlueZ/dbus-next APIs, but
-could not be exercised against a Linux Bluetooth controller here. The Docker
-image build was not run because the local Docker socket was inaccessible.
+controls. GitHub Actions also checks actual dbus-next property declarations and
+builds the Docker image on Linux. Phone enrollment has succeeded on a Home
+Assistant Blue. Logs show controller acceptance for several presses, but the
+door did not move. The corrections in 0.1.1 still need an on-device test.
+
+The firmware evidence for the 0.1.1 corrections is in OB_7: startup copies flash
+offset `0x7ff8` to RAM `0x200022e0`, initializing the press counter to 1. Command 1
+stores its provisioned value in a separate configuration field at `0x27194`,
+derives a nonce at `0x271a0`, and requests a software reset. Boot adds fifteen to
+the nonce at `0x27b68`, replacing a wrapped zero with fifteen. The press builder
+sets the advertising Flags byte to `0x06` at `0x2742e`.
 
 ```sh
 python3 -m pip install -r requirements.txt

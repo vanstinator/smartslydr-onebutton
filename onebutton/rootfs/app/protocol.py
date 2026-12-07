@@ -9,6 +9,17 @@ LED_UUID = "a5c1cc01-cc20-ba91-0c1a-ef3f9e643d79"
 CONFIG_UUID = "a5c1cc02-cc20-ba91-0c1a-ef3f9e643d79"
 SERIAL_UUID = "a5c1cc03-cc20-ba91-0c1a-ef3f9e643d79"
 TEMPLATE = bytes.fromhex("02150112233445566778899aabbccddeeff033020304c3")
+PACKET_VERSION = 2
+
+
+def enrollment_nonce(seed):
+    """Nonce after command 1's software reset, including OB_7's boot adjustment.
+
+    Command 1 derives the initial byte at 0x271a0. Software-reset boot adds
+    fifteen at 0x27b68, reserving zero as a special value.
+    """
+    initial = (seed >> 4) & 255 or 0xab
+    return (initial + 15) & 255 or 15
 
 
 def button_name(serial):
@@ -46,7 +57,8 @@ def manufacturer_data(secret, counter, mode, salt, sequence, battery=100):
 
 def advertising_data(secret, counter, mode, salt, sequence, battery=100):
     # A complete legacy advertisement, including Flags and Nordic manufacturer AD.
-    return b"\x02\x01\x04" + manufacturer_data(secret, counter, mode, salt, sequence, battery)
+    # OB_7 0x2742e writes Flags 0x06 into the advertising-data structure.
+    return b"\x02\x01\x06" + manufacturer_data(secret, counter, mode, salt, sequence, battery)
 
 
 def pairing_fingerprint(secret, seed, mode):

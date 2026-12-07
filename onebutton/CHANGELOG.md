@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.1
+
+- Match OB_7's post-provisioning nonce and independent initial press counter.
+- Match the firmware's advertising Flags byte (0x06).
+- Migrate saved pairing state without replacing credentials or rewinding counters.
+- Expose the optional TxPower property requested by BlueZ.
+- Log packet version, nonce, mode and sequence without logging the pairing secret.
+
 ## 0.1.0
 
 - Add BlueZ GATT enrollment with the existing LycheeThings app.

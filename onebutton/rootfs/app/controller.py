@@ -96,7 +96,9 @@ class Controller:
                                    "controller_accepted": True, "door_response": "unknown"}
                 self.last_error = None
                 self.emit("button_press", counter=counter, length=len(data),
-                          address=self.bluez.address, controller_accepted=True, door_response="unknown")
+                          address=self.bluez.address, controller_accepted=True, door_response="unknown",
+                          packet_version=self.store.get("active")["packet_version"],
+                          nonce=data[24], mode=data[9], sequence=data[15])
                 await asyncio.sleep(self.options["press_seconds"])
             except Exception as exc:
                 self.last_error = safe_error(exc)

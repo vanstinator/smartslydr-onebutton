@@ -16,7 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "rootfs" / "app"))
 
 from commands import StdinCommands
 from controller import Controller
-from protocol import advertising_data, button_name, manufacturer_data, pairing_command
+from protocol import advertising_data, button_name, enrollment_nonce, manufacturer_data, pairing_command
 from radio import HCI, Radio, RadioError
 from state import StateError, Store
 
@@ -41,7 +41,7 @@ class ProtocolTests(unittest.TestCase):
         self.assertEqual(int.from_bytes(data[8:12], "little"), 596447)
         self.assertEqual(data[12:22], bytes.fromhex("070600f153650600efab"))
         packet = advertising_data(bytes(range(10)), 0x6553f100, 6, 0xab, 7)
-        self.assertEqual(packet, b"\x02\x01\x04" + data)
+        self.assertEqual(packet, b"\x02\x01\x06" + data)
         self.assertEqual(len(packet), 30)
         self.assertEqual(button_name(SERIAL), "OB789-07")
 
@@ -49,6 +49,11 @@ class ProtocolTests(unittest.TestCase):
         for command in (b"", b"\x04\x00", b"\x03\x02\x06", b"\x02\x0a\x01", b"\x01\x04"):
             with self.subTest(command_length=len(command)), self.assertRaises(ValueError):
                 pairing_command(command)
+
+    def test_firmware_reset_nonce_including_fallback_and_wrap(self):
+        self.assertEqual(enrollment_nonce(35), 17)
+        self.assertEqual(enrollment_nonce(0), 0xba)
+        self.assertEqual(enrollment_nonce(0xf10), 15)
 
     def test_split_and_concatenated_supervisor_json(self):
         commands = StdinCommands()
@@ -71,7 +76,7 @@ class StoreTests(unittest.TestCase):
     def test_credentials_and_counter_survive_restart(self):
         pair(self.store)
         first, counter = self.store.reserve_press(100)
-        self.assertEqual(counter, 0x6553f100)
+        self.assertEqual(counter, 1)
         self.store.close()
         self.store = Store(self.directory.name, SERIAL)
         second, next_counter = self.store.reserve_press(100)
@@ -94,16 +99,16 @@ class StoreTests(unittest.TestCase):
         self.store.reserve_press(100)
         self.assertTrue(self.store.write_pairing(SEED))
         pair(self.store)
-        self.assertEqual(self.store.reserve_press(100)[1], 0x6553f101)
+        self.assertEqual(self.store.reserve_press(100)[1], 2)
         pair(self.store, b"\x01\x04" + struct.pack("<I", 0x6653f100))
-        self.assertEqual(self.store.reserve_press(100)[1], 0x6653f100)
+        self.assertEqual(self.store.reserve_press(100)[1], 1)
 
     def test_disk_failure_returns_no_packet_and_rolls_back(self):
         pair(self.store)
         with patch.object(self.store, "put", side_effect=sqlite3.OperationalError("disk full")):
             with self.assertRaises(sqlite3.OperationalError):
                 self.store.reserve_press(100)
-        self.assertEqual(self.store.reserve_press(100)[1], 0x6553f100)
+        self.assertEqual(self.store.reserve_press(100)[1], 1)
 
     def test_different_adapter_is_rejected(self):
         with self.assertRaises(StateError):
@@ -112,6 +117,32 @@ class StoreTests(unittest.TestCase):
     def test_unpaired_cannot_press(self):
         with self.assertRaises(StateError):
             self.store.reserve_press(100)
+
+    def test_realistic_pairing_value_is_not_the_initial_press_counter(self):
+        pair(self.store, b"\x01\x04" + (35).to_bytes(4, "little"))
+        packet, counter = self.store.reserve_press(100)
+        self.assertEqual(counter, 1)
+        self.assertEqual(packet[:3], bytes.fromhex("020106"))
+        self.assertEqual(int.from_bytes(packet[17:21], "little"), 1)
+        self.assertEqual(packet[24], 17)
+        # OpenSSL: f386b9e207d70492ff770befa52c821e7caaeb48 -> 508271.
+        self.assertEqual(int.from_bytes(packet[11:15], "little"), 508271)
+
+    def test_upgrade_keeps_pairing_and_advances_old_counter_without_rewinding(self):
+        pair(self.store, b"\x01\x04" + (35).to_bytes(4, "little"))
+        old = self.store.get("active")
+        old.pop("packet_version")
+        old.pop("nonce")
+        old["counter"] = 38
+        self.store.put("active", old)
+        packet, counter = self.store.reserve_press(100)
+        self.assertEqual(counter, 38)
+        self.assertEqual(packet[24], 17)
+        saved = self.store.get("active")
+        self.assertEqual(saved["counter"], 39)
+        self.assertEqual(saved["secret"], old["secret"])
+        self.assertEqual(saved["fingerprint"], old["fingerprint"])
+        self.assertEqual(saved["packet_version"], 2)
 
 
 class RadioTests(unittest.IsolatedAsyncioTestCase):
@@ -230,7 +261,7 @@ class LifecycleTests(unittest.IsolatedAsyncioTestCase):
             await self.controller.command("press")
         self.radio.start.assert_not_awaited()
         self.bluez.start_discovery.assert_awaited_once()
-        self.assertEqual(self.store.get("active")["counter"], 0x6553f100)
+        self.assertEqual(self.store.get("active")["counter"], 1)
 
     async def test_radio_failure_consumes_counter_and_restores_discovery(self):
         pair(self.store)
@@ -238,7 +269,7 @@ class LifecycleTests(unittest.IsolatedAsyncioTestCase):
         with self.assertRaisesRegex(RuntimeError, "Rejected"):
             await self.controller.command("press")
         self.assertIsNone(self.controller.last_press)
-        self.assertEqual(self.store.get("active")["counter"], 0x6553f101)
+        self.assertEqual(self.store.get("active")["counter"], 2)
         self.bluez.start_discovery.assert_awaited_once()
 
     async def test_disk_failure_prevents_radio_submission(self):

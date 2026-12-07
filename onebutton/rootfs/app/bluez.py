@@ -147,6 +147,11 @@ class Advertisement(ServiceInterface):
     def LocalName(self) -> 's':
         return button_name(self.serial)
 
+    @dbus_property(access=PropertyAccess.READ)
+    def TxPower(self) -> 'n':
+        # A real property avoids dbus-next's noisy error when BlueZ probes it.
+        return 0
+
     @method()
     def Release(self):
         pass
