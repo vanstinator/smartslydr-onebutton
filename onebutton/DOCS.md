@@ -124,6 +124,44 @@ door did not move, including after the 0.1.1 packet-state corrections. Version
 0.1.2 fixes BlueZ transmit-power writeback and stops continuous setup advertising.
 These behavior changes still need an on-device test.
 
+Original-code verification has now also passed locally: OB_7's ARM HMAC, HOTP,
+manufacturer-packet builder and advertising-data encoder produced exactly the
+same complete 30-byte advertisements as Python for three independent test
+states, including mode 5. Only the final Nordic radio configure call was
+intercepted. This validates the encoder for those states, not the physical USB
+radio transmission or the door's acceptance of the saved enrollment.
+
+### Compare an actual radio capture
+
+Version 0.1.3 adds `manufacturer_sha256` to each press log and to last-press status.
+It hashes the 23-byte manufacturer body, which is also available to a second BLE
+scanner. The pairing secret is never printed.
+
+On a Mac within range of the Home Assistant box, run:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/vanstinator/smartslydr-onebutton/main/tools/capture_press.py -o /tmp/smartslydr-capture.py
+uv run --script /tmp/smartslydr-capture.py
+```
+
+Press the add-on once, then the original OneButton once. The script listens for
+two minutes without connecting to devices. Compare the captured manufacturer's
+SHA-256 value with the value in the add-on log. A matching fingerprint proves
+the requested manufacturer bytes reached the second radio. A successful HCI
+callback alone does not prove that. CoreBluetooth reports an identifier rather
+than the advertiser's radio MAC address, so this Mac capture does not verify the
+on-air source address.
+
+The firmware comparison can be reproduced on a supported Unicorn host with a
+locally extracted OB_7 image:
+
+```sh
+python3 -m pip install unicorn==2.1.4
+python3 tools/verify_firmware.py /path/to/OB_7.bin
+```
+
+No firmware binary or enrollment credential is included in this repository.
+
 The firmware evidence for the 0.1.1 corrections is in OB_7: startup copies flash
 offset `0x7ff8` to RAM `0x200022e0`, initializing the press counter to 1. Command 1
 stores its provisioned value in a separate configuration field at `0x27194`,

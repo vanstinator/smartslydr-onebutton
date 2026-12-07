@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.3
+
+- Log a fingerprint of the requested manufacturer bytes for external-radio comparison.
+- Add a read-only Mac capture script that prints matching fingerprints and packet fields.
+- Verify complete packet vectors by executing original OB_7 ARM code locally.
+- Preserve the existing press payload and saved pairing state.
+
 ## 0.1.2
 
 - Stop setup advertising after pairing, on timeout, and between normal presses.

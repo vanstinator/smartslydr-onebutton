@@ -1,6 +1,7 @@
 """Pairing and press lifecycle shared by the ingress UI and Home Assistant actions."""
 
 import asyncio
+import hashlib
 import json
 import time
 
@@ -37,7 +38,7 @@ class Controller:
                 "radio_api": "extended" if self.radio.extended else "legacy",
                 "last_press": self.last_press, "last_error": self.last_error,
                 "discovery_error": self.discovery_error, "radio_ready": self.radio_error is None,
-                "addon_version": "0.1.2"}
+                "addon_version": "0.1.3"}
 
     def read(self, field):
         if field == "SERIAL":
@@ -107,13 +108,16 @@ class Controller:
                 data, counter = self.store.reserve_press(self.options["battery_percent"])
                 self.pairing_until = 0
                 await self.radio.start(data)
+                fingerprint = hashlib.sha256(data[7:]).hexdigest()
                 self.last_press = {"ts": time.time(), "counter": counter,
-                                   "controller_accepted": True, "door_response": "unknown"}
+                                   "controller_accepted": True, "door_response": "unknown",
+                                   "manufacturer_sha256": fingerprint}
                 self.last_error = None
                 self.emit("button_press", counter=counter, length=len(data),
                           address=self.bluez.address, controller_accepted=True, door_response="unknown",
                           packet_version=self.store.get("active")["packet_version"],
-                          nonce=data[24], mode=data[9], sequence=data[15])
+                          nonce=data[24], mode=data[9], sequence=data[15],
+                          manufacturer_sha256=fingerprint)
                 await asyncio.sleep(self.options["press_seconds"])
             except Exception as exc:
                 self.last_error = safe_error(exc)

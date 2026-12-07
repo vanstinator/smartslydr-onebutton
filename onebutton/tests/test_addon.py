@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import hashlib
 from pathlib import Path
 import socket
 import sqlite3
@@ -49,6 +50,20 @@ class ProtocolTests(unittest.TestCase):
         for command in (b"", b"\x04\x00", b"\x03\x02\x06", b"\x02\x0a\x01", b"\x01\x04"):
             with self.subTest(command_length=len(command)), self.assertRaises(ValueError):
                 pairing_command(command)
+
+    def test_complete_advertisements_match_original_arm_firmware_execution(self):
+        # Captured by executing OB_7's HMAC and full advertising encoder in Unicorn.
+        # Only the final sd_ble_gap_adv_set_configure call was intercepted.
+        vectors = [
+            (1, 5, 17, 0, "0201061aff590002150564e50b0f000006010000000500ef1133020304c3"),
+            (42, 5, 17, 7, "0201061aff59000215056430e4090007062a0000000500ef1133020304c3"),
+            (1700000000, 6, 171, 7,
+             "0201061aff590002150664df190900070600f153650600efab33020304c3"),
+        ]
+        for counter, mode, nonce, sequence, expected in vectors:
+            with self.subTest(counter=counter, mode=mode):
+                actual = advertising_data(bytes(range(10)), counter, mode, nonce, sequence)
+                self.assertEqual(actual.hex(), expected)
 
     def test_firmware_reset_nonce_including_fallback_and_wrap(self):
         self.assertEqual(enrollment_nonce(35), 17)
@@ -259,6 +274,9 @@ class LifecycleTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(self.bluez.advertising)
         self.assertTrue(result["last_press"]["controller_accepted"])
         self.assertEqual(result["last_press"]["door_response"], "unknown")
+        actual_body = self.radio.start.call_args.args[0][7:]
+        self.assertEqual(result["last_press"]["manufacturer_sha256"],
+                         hashlib.sha256(actual_body).hexdigest())
         self.assertNotIn(SECRET.hex(), str(self.controller.emit.call_args_list))
 
     async def test_busy_adapter_is_not_interrupted_or_counter_reserved(self):
