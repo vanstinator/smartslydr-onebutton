@@ -33,6 +33,8 @@ class SmartSlydrButton : public Component {
   enum class Phase : uint8_t { IDLE, STOPPING, CONFIGURING, STARTING, ACTIVE };
   static constexpr size_t ATTRIBUTE_COUNT = 10;
   void create_service_();
+  void add_characteristic_();
+  void add_description_();
   void update_radio_();
   bool save_(const protocol::State &state);
   bool pairing_open_() const;
@@ -56,11 +58,13 @@ class SmartSlydrButton : public Component {
   uint32_t pairing_started_{0};
   uint32_t transition_started_{0};
   uint32_t press_counter_{0};
+  uint32_t service_started_{0};
   uint16_t connection_{0xffff};
   std::array<uint8_t, 6> peer_{};
   std::array<uint8_t, 6> provisioning_peer_{};
   uint8_t battery_{100};
   uint8_t press_sequence_{0};
+  uint8_t characteristic_index_{0};
   Mode desired_{Mode::IDLE};
   Mode current_{Mode::IDLE};
   Phase phase_{Phase::IDLE};

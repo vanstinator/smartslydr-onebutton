@@ -110,50 +110,63 @@ void SmartSlydrButton::press() {
 }
 
 void SmartSlydrButton::create_service_() {
-  static uint16_t primary_uuid = ESP_GATT_UUID_PRI_SERVICE;
-  static uint16_t declaration_uuid = ESP_GATT_UUID_CHAR_DECLARE;
-  static uint16_t description_uuid = ESP_GATT_UUID_CHAR_DESCRIPTION;
-  static auto service_uuid = protocol::SERVICE_UUID;
-  static auto led_uuid = service_uuid;
-  static auto config_uuid = service_uuid;
-  static auto serial_uuid = service_uuid;
-  led_uuid[12] = 1;
-  config_uuid[12] = 2;
-  serial_uuid[12] = 3;
-  led_uuid[13] = config_uuid[13] = serial_uuid[13] = 0xcc;
-  static uint8_t rw = ESP_GATT_CHAR_PROP_BIT_READ | ESP_GATT_CHAR_PROP_BIT_WRITE;
-  static uint8_t ro = ESP_GATT_CHAR_PROP_BIT_READ;
+  esp_gatt_srvc_id_t service{};
+  service.is_primary = true;
+  service.id.inst_id = 0x53;
+  service.id.uuid.len = ESP_UUID_LEN_128;
+  std::copy(protocol::SERVICE_UUID.begin(), protocol::SERVICE_UUID.end(), service.id.uuid.uuid.uuid128);
+  this->service_requested_ = true;
+  this->service_started_ = millis();
+  // ESPHome deep-copies CREATE/ADD_CHAR events. Its queue doesn't copy bulk-table handle arrays.
+  const esp_err_t error = esp_ble_gatts_create_service(this->server_->get_gatts_if(), &service,
+                                                      ATTRIBUTE_COUNT);
+  if (error != ESP_OK)
+    this->fail_("GATT service creation", error);
+}
+
+void SmartSlydrButton::add_characteristic_() {
+  esp_bt_uuid_t uuid{};
+  uuid.len = ESP_UUID_LEN_128;
+  std::copy(protocol::SERVICE_UUID.begin(), protocol::SERVICE_UUID.end(), uuid.uuid.uuid128);
+  uuid.uuid.uuid128[12] = this->characteristic_index_ + 1;
+  uuid.uuid.uuid128[13] = 0xcc;
   static uint8_t zero = 0;
+  const bool serial = this->characteristic_index_ == 2;
+  const esp_gatt_perm_t permissions = serial ? ESP_GATT_PERM_READ :
+                                              ESP_GATT_PERM_READ | ESP_GATT_PERM_WRITE;
+  const esp_gatt_char_prop_t properties = serial ? ESP_GATT_CHAR_PROP_BIT_READ :
+                                                  ESP_GATT_CHAR_PROP_BIT_READ | ESP_GATT_CHAR_PROP_BIT_WRITE;
+  esp_attr_value_t value{};
+  value.attr_max_len = this->characteristic_index_ == 1 ? 12 : serial ? 6 : 1;
+  value.attr_len = 1;
+  value.attr_value = &zero;
+  esp_attr_control_t control{};
+  control.auto_rsp = ESP_GATT_RSP_BY_APP;
+  const esp_err_t error = esp_ble_gatts_add_char(this->handles_[0], &uuid, permissions,
+                                               properties, &value, &control);
+  if (error != ESP_OK)
+    this->fail_("GATT characteristic creation", error);
+}
+
+void SmartSlydrButton::add_description_() {
+  esp_bt_uuid_t uuid{};
+  uuid.len = ESP_UUID_LEN_16;
+  uuid.uuid.uuid16 = ESP_GATT_UUID_CHAR_DESCRIPTION;
   static uint8_t led_description[] = "LED";
   static uint8_t config_description[] = "Temp";
   static uint8_t serial_description[] = "SERIAL";
-  static esp_gatts_attr_db_t database[ATTRIBUTE_COUNT]{};
-  auto attribute = [](esp_gatts_attr_db_t &attr, uint16_t uuid_size, uint8_t *uuid,
-                       uint16_t permissions, uint16_t max_size, uint16_t size,
-                       uint8_t *value, uint8_t response = ESP_GATT_AUTO_RSP) {
-    attr.attr_control.auto_rsp = response;
-    attr.att_desc = {uuid_size, uuid, permissions, max_size, size, value};
-  };
-  auto uuid_ptr = [](uint16_t *uuid) { return reinterpret_cast<uint8_t *>(uuid); };
-  attribute(database[0], 2, uuid_ptr(&primary_uuid), ESP_GATT_PERM_READ, 16, 16, service_uuid.data());
-  for (size_t i = 0; i < 3; i++) {
-    const size_t base = 1 + i * 3;
-    attribute(database[base], 2, uuid_ptr(&declaration_uuid), ESP_GATT_PERM_READ,
-              1, 1, i == 2 ? &ro : &rw);
-    auto *uuid = i == 0 ? led_uuid.data() : i == 1 ? config_uuid.data() : serial_uuid.data();
-    const uint16_t permissions = i == 2 ? ESP_GATT_PERM_READ : ESP_GATT_PERM_READ | ESP_GATT_PERM_WRITE;
-    attribute(database[base + 1], 16, uuid, permissions, i == 1 ? 12 : i == 2 ? 6 : 1,
-              1, &zero, ESP_GATT_RSP_BY_APP);
-    auto *description = i == 0 ? led_description : i == 1 ? config_description : serial_description;
-    const uint16_t length = i == 0 ? 3 : i == 1 ? 4 : 6;
-    attribute(database[base + 2], 2, uuid_ptr(&description_uuid), ESP_GATT_PERM_READ,
-              length, length, description);
-  }
-  this->service_requested_ = true;
-  const esp_err_t error = esp_ble_gatts_create_attr_tab(database, this->server_->get_gatts_if(),
-                                                      ATTRIBUTE_COUNT, 0x53);
+  const uint16_t length = this->characteristic_index_ == 0 ? 3 :
+                           this->characteristic_index_ == 1 ? 4 : 6;
+  esp_attr_value_t value{};
+  value.attr_len = value.attr_max_len = length;
+  value.attr_value = this->characteristic_index_ == 0 ? led_description :
+                     this->characteristic_index_ == 1 ? config_description : serial_description;
+  esp_attr_control_t control{};
+  control.auto_rsp = ESP_GATT_AUTO_RSP;
+  const esp_err_t error = esp_ble_gatts_add_char_descr(this->handles_[0], &uuid,
+                                                     ESP_GATT_PERM_READ, &value, &control);
   if (error != ESP_OK)
-    this->fail_("GATT service creation", error);
+    this->fail_("GATT description creation", error);
 }
 
 void SmartSlydrButton::loop() {
@@ -191,8 +204,11 @@ void SmartSlydrButton::loop() {
     this->create_service_();
     return;
   }
-  if (!this->service_ready_)
+  if (!this->service_ready_) {
+    if (this->service_requested_ && uint32_t(millis() - this->service_started_) > 10000)
+      this->fail_("GATT service creation timed out", -1);
     return;
+  }
   if (this->pairing_enabled_ && !this->pairing_open_()) {
     this->pairing_enabled_ = false;
     if (this->desired_ == Mode::PAIRING)
@@ -385,17 +401,43 @@ void SmartSlydrButton::gatts_event_handler(esp_gatts_cb_event_t event, esp_gatt_
   if (this->is_failed() || interface != this->server_->get_gatts_if())
     return;
   switch (event) {
-    case ESP_GATTS_CREAT_ATTR_TAB_EVT:
-      if (param->add_attr_tab.svc_inst_id != 0x53)
+    case ESP_GATTS_CREATE_EVT:
+      if (param->create.service_id.id.inst_id != 0x53 ||
+          param->create.service_id.id.uuid.len != ESP_UUID_LEN_128 ||
+          std::memcmp(param->create.service_id.id.uuid.uuid.uuid128,
+                      protocol::SERVICE_UUID.data(), 16) != 0)
         break;
-      if (param->add_attr_tab.status != ESP_GATT_OK ||
-          param->add_attr_tab.num_handle != ATTRIBUTE_COUNT) {
-        this->fail_("GATT attribute table", param->add_attr_tab.status);
+      if (param->create.status != ESP_GATT_OK) {
+        this->fail_("GATT service creation", param->create.status);
         break;
       }
-      std::copy_n(param->add_attr_tab.handles, ATTRIBUTE_COUNT, this->handles_.begin());
-      if (const esp_err_t error = esp_ble_gatts_start_service(this->handles_[0]); error != ESP_OK)
+      this->handles_[0] = param->create.service_handle;
+      this->characteristic_index_ = 0;
+      this->add_characteristic_();
+      break;
+    case ESP_GATTS_ADD_CHAR_EVT:
+      if (param->add_char.service_handle != this->handles_[0])
+        break;
+      if (param->add_char.status != ESP_GATT_OK || this->characteristic_index_ >= 3) {
+        this->fail_("GATT characteristic creation", param->add_char.status);
+        break;
+      }
+      this->handles_[2 + 3 * this->characteristic_index_] = param->add_char.attr_handle;
+      this->add_description_();
+      break;
+    case ESP_GATTS_ADD_CHAR_DESCR_EVT:
+      if (param->add_char_descr.service_handle != this->handles_[0])
+        break;
+      if (param->add_char_descr.status != ESP_GATT_OK || this->characteristic_index_ >= 3) {
+        this->fail_("GATT description creation", param->add_char_descr.status);
+        break;
+      }
+      this->handles_[3 + 3 * this->characteristic_index_] = param->add_char_descr.attr_handle;
+      if (++this->characteristic_index_ < 3) {
+        this->add_characteristic_();
+      } else if (const esp_err_t error = esp_ble_gatts_start_service(this->handles_[0]); error != ESP_OK) {
         this->fail_("GATT service start", error);
+      }
       break;
     case ESP_GATTS_START_EVT:
       if (param->start.service_handle != this->handles_[0])
