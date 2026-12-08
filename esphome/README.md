@@ -4,11 +4,40 @@ External component for an ESP32 running ESP-IDF and ESPHome 2026.11.2. It uses
 ESPHome's BLE stack/server, preferences, template buttons, and diagnostic text sensor.
 The custom GATT attribute table responds only after validating and storing writes.
 
-Add this to an existing device's YAML, retaining its Wi-Fi, API, and OTA settings:
+Add the following directly to an existing device's YAML, retaining its Wi-Fi,
+API, and OTA settings. The behavior settings and software buttons remain editable
+in Device Builder; only the component's C++ implementation comes from GitHub.
 
 ```yaml
-packages:
-  onebutton: github://vanstinator/smartslydr-onebutton/esphome/onebutton.package.yaml@main
+external_components:
+  - source:
+      type: git
+      url: https://github.com/vanstinator/smartslydr-onebutton
+      ref: main
+      path: esphome/components
+    components: [smartslydr_button]
+    refresh: 0s
+
+smartslydr_button:
+  id: onebutton
+  pairing_timeout: 10min
+  burst_duration: 875ms
+  battery_percent: 100
+  status:
+    name: OneButton status
+
+button:
+  - platform: template
+    name: OneButton Press
+    icon: mdi:gesture-tap-button
+    on_press:
+      - smartslydr_button.press: onebutton
+  - platform: template
+    name: OneButton Pair
+    icon: mdi:bluetooth-connect
+    entity_category: config
+    on_press:
+      - smartslydr_button.pair: onebutton
 ```
 
 Install wirelessly from Device Builder. On its first boot, the device advertises
