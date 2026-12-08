@@ -1,0 +1,33 @@
+# Build-only fixture. Actual devices keep their existing Wi-Fi, API, and OTA configuration.
+esphome:
+  name: onebutton-build-test
+
+esp32:
+  variant: esp32
+  framework:
+    type: esp-idf
+    advanced:
+      minimum_chip_revision: "3.1"
+
+logger:
+
+external_components:
+  - source:
+      type: local
+      path: components
+    components: [smartslydr_button]
+
+smartslydr_button:
+  id: onebutton
+  status:
+    name: OneButton status
+
+button:
+  - platform: template
+    name: OneButton Press
+    on_press:
+      - smartslydr_button.press: onebutton
+  - platform: template
+    name: OneButton Pair
+    on_press:
+      - smartslydr_button.pair: onebutton

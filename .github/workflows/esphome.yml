@@ -1,0 +1,21 @@
+name: Check ESPHome
+on:
+  push:
+    paths: ['esphome/**', '.github/workflows/esphome.yml']
+  pull_request:
+    paths: ['esphome/**', '.github/workflows/esphome.yml']
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Compare compiled protocol with Python and ARM firmware fixtures
+        run: python esphome/tests/test_protocol.py
+      - name: Compile original ESP32 with ESP-IDF
+        run: |
+          docker run --rm -v "$PWD":/config ghcr.io/esphome/esphome:2026.11.2 compile esphome/test-device.yaml

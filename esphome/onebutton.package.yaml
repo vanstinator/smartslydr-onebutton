@@ -1,0 +1,27 @@
+# Merge this package into an existing ESP32 / ESP-IDF device.
+external_components:
+  - source:
+      type: git
+      url: https://github.com/vanstinator/smartslydr-onebutton
+      ref: main
+      path: esphome/components
+    components: [smartslydr_button]
+    refresh: 0s
+
+smartslydr_button:
+  id: onebutton
+  status:
+    name: OneButton status
+
+button:
+  - platform: template
+    name: OneButton Press
+    icon: mdi:gesture-tap-button
+    on_press:
+      - smartslydr_button.press: onebutton
+  - platform: template
+    name: OneButton Pair
+    icon: mdi:bluetooth-connect
+    entity_category: config
+    on_press:
+      - smartslydr_button.pair: onebutton

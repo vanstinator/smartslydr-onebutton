@@ -32,3 +32,9 @@ position or emulate Nordic firmware updates.
 
 See [the add-on documentation](onebutton/DOCS.md) for automation actions, storage,
 adapter sharing limits and troubleshooting.
+# ESPHome ESP32 component
+
+The ESP32 implementation is in [esphome/README.md](esphome/README.md), with
+pairing through LycheeThings and software **OneButton Press** / **OneButton Pair**
+controls exposed through ESPHome.
+

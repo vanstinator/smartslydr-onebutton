@@ -4,3 +4,4 @@ __pycache__/
 *.sqlite3*
 options.json
 .DS_Store
+esphome/.esphome/
